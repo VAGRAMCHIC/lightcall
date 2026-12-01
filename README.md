@@ -9,6 +9,7 @@
 - miniaudio (захват/воспроизведение)
 - UDP P2P + базовая статистика, NACK, Ping/Pong
 - Минимальный Qt UI
+- Jitter buffer (target 60ms)
 - Юнит-тесты протокола и ring buffer
 
 ## Структура
@@ -86,6 +87,5 @@ cmake --build build-musl -j
 ## Дальше
 
 - Сигналинг (WebSocket) + Go-сервер
-- Нормальный jitter buffer
 - Адаптивный битрейт
 - Relay при невозможности P2P

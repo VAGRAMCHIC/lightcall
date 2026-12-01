@@ -4,28 +4,23 @@
 #   cmake -B build-musl -DCMAKE_TOOLCHAIN_FILE=cmake/musl-toolchain.cmake
 #   cmake --build build-musl -j
 #
-# You can override the prefix:
-#   cmake -B build-musl \
-#     -DCMAKE_TOOLCHAIN_FILE=cmake/musl-toolchain.cmake \
-#     -DMUSL_ROOT=/path/to/musl-cross
+# Override:
+#   -DMUSL_ROOT=/path/to/toolchain
+#   -DMUSL_TRIPLE=x86_64-linux-musl
 #
-# Expected layout (common for musl-cross-make / alpine / custom):
-#   ${MUSL_ROOT}/bin/${TRIPLE}-gcc
-#   ${MUSL_ROOT}/bin/${TRIPLE}-g++
-#   ${MUSL_ROOT}/${TRIPLE}/sysroot   (optional)
+# Note: Void Linux and Alpine are already musl-based.
+#       For native builds there you usually don't need this file:
+#         cmake -B build -DCMAKE_BUILD_TYPE=Release -DLIGHICALL_BUILD_CLIENT=OFF
 
 # ---------------------------------------------------------------------------
 # Configurable knobs
 # ---------------------------------------------------------------------------
 
-# Target triple (change if you use a different one)
 if(NOT DEFINED MUSL_TRIPLE)
     set(MUSL_TRIPLE "x86_64-linux-musl" CACHE STRING "Musl target triple")
 endif()
 
-# Root of the musl cross-toolchain
 if(NOT DEFINED MUSL_ROOT)
-    # Common locations — first existing wins
     foreach(_cand
         "$ENV{HOME}/musl-cross"
         "/opt/musl-cross"
@@ -41,10 +36,36 @@ endif()
 if(NOT MUSL_ROOT)
     message(FATAL_ERROR
         "MUSL_ROOT not set and toolchain not found automatically.\n"
-        "Install a musl cross-compiler or pass -DMUSL_ROOT=/path/to/toolchain")
+        "Install a musl cross-compiler or pass -DMUSL_ROOT=/path/to/toolchain\n"
+        "On Void/Alpine (native musl) just build without this toolchain file.")
 endif()
 
 set(MUSL_PREFIX "${MUSL_ROOT}/bin/${MUSL_TRIPLE}-")
+
+# ---------------------------------------------------------------------------
+# Helper: pick first existing tool
+# ---------------------------------------------------------------------------
+function(musl_find_tool OUT_VAR)
+    set(_found "")
+    foreach(cand IN LISTS ARGN)
+        if(EXISTS "${cand}" AND NOT IS_DIRECTORY "${cand}")
+            set(_found "${cand}")
+            break()
+        endif()
+        # also allow bare names that may be in PATH (for host fallbacks)
+        if(NOT IS_ABSOLUTE "${cand}")
+            find_program(_prog NAMES "${cand}" NO_CACHE)
+            if(_prog)
+                set(_found "${_prog}")
+                break()
+            endif()
+        endif()
+    endforeach()
+    if(NOT _found)
+        message(WARNING "Tool not found for ${OUT_VAR}, tried: ${ARGN}")
+    endif()
+    set(${OUT_VAR} "${_found}" PARENT_SCOPE)
+endfunction()
 
 # ---------------------------------------------------------------------------
 # CMake toolchain basics
@@ -53,55 +74,76 @@ set(MUSL_PREFIX "${MUSL_ROOT}/bin/${MUSL_TRIPLE}-")
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 
-set(CMAKE_C_COMPILER   "${MUSL_PREFIX}gcc"   CACHE FILEPATH "C compiler")
-set(CMAKE_CXX_COMPILER "${MUSL_PREFIX}g++"   CACHE FILEPATH "C++ compiler")
-set(CMAKE_ASM_COMPILER "${MUSL_PREFIX}gcc"   CACHE FILEPATH "ASM compiler")
+set(CMAKE_C_COMPILER   "${MUSL_PREFIX}gcc" CACHE FILEPATH "C compiler")
+set(CMAKE_CXX_COMPILER "${MUSL_PREFIX}g++" CACHE FILEPATH "C++ compiler")
+set(CMAKE_ASM_COMPILER "${MUSL_PREFIX}gcc" CACHE FILEPATH "ASM compiler")
 
-set(CMAKE_AR      "${MUSL_PREFIX}ar"      CACHE FILEPATH "Archiver")
-set(CMAKE_RANLIB  "${MUSL_PREFIX}ranlib"  CACHE FILEPATH "Ranlib")
-set(CMAKE_NM      "${MUSL_PREFIX}nm"      CACHE FILEPATH "Nm")
-set(CMAKE_STRIP   "${MUSL_PREFIX}strip"   CACHE FILEPATH "Strip")
-set(CMAKE_OBJCOPY "${MUSL_PREFIX}objcopy" CACHE FILEPATH "Objcopy")
-set(CMAKE_OBJDUMP "${MUSL_PREFIX}objdump" CACHE FILEPATH "Objdump")
+# binutils: try prefixed names used by different distros, then host tools
+musl_find_tool(_AR
+    "${MUSL_PREFIX}ar"
+    "${MUSL_PREFIX}gcc-ar"
+    "${MUSL_ROOT}/bin/${MUSL_TRIPLE}-gcc-ar"
+    "ar")
+musl_find_tool(_RANLIB
+    "${MUSL_PREFIX}ranlib"
+    "${MUSL_PREFIX}gcc-ranlib"
+    "ranlib")
+musl_find_tool(_NM
+    "${MUSL_PREFIX}nm"
+    "${MUSL_PREFIX}gcc-nm"
+    "nm")
+musl_find_tool(_STRIP
+    "${MUSL_PREFIX}strip"
+    "strip")
+musl_find_tool(_OBJCOPY
+    "${MUSL_PREFIX}objcopy"
+    "objcopy")
+musl_find_tool(_OBJDUMP
+    "${MUSL_PREFIX}objdump"
+    "objdump")
 
-# Sysroot (if the toolchain provides one)
+set(CMAKE_AR      "${_AR}"      CACHE FILEPATH "Archiver" FORCE)
+set(CMAKE_RANLIB  "${_RANLIB}"  CACHE FILEPATH "Ranlib" FORCE)
+set(CMAKE_NM      "${_NM}"      CACHE FILEPATH "Nm" FORCE)
+set(CMAKE_STRIP   "${_STRIP}"   CACHE FILEPATH "Strip" FORCE)
+set(CMAKE_OBJCOPY "${_OBJCOPY}" CACHE FILEPATH "Objcopy" FORCE)
+set(CMAKE_OBJDUMP "${_OBJDUMP}" CACHE FILEPATH "Objdump" FORCE)
+
+# Sysroot (optional)
 set(_sysroot "${MUSL_ROOT}/${MUSL_TRIPLE}/sysroot")
 if(EXISTS "${_sysroot}")
     set(CMAKE_SYSROOT "${_sysroot}")
     set(CMAKE_FIND_ROOT_PATH "${_sysroot}")
 else()
-    # Some toolchains install headers/libs directly under the triple dir
     set(_alt "${MUSL_ROOT}/${MUSL_TRIPLE}")
     if(EXISTS "${_alt}")
         set(CMAKE_FIND_ROOT_PATH "${_alt}")
     endif()
 endif()
 
-# Search behaviour: never pick up host libraries by accident
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
 # ---------------------------------------------------------------------------
-# Flags tuned for small static-friendly binaries
+# Flags
 # ---------------------------------------------------------------------------
 
-# Prefer static linking against musl when possible
+# Static only when we are sure it's a real cross (not Void host gcc named *-musl-*)
+# On Void the "cross" compiler is often the same as host; -static still works with musl.
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-static")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "")
 
-# Size / performance balance
 set(CMAKE_C_FLAGS_INIT   "-pipe -fno-plt")
 set(CMAKE_CXX_FLAGS_INIT "-pipe -fno-plt")
 
-# Release defaults
 set(CMAKE_C_FLAGS_RELEASE_INIT   "-O2 -DNDEBUG -ffunction-sections -fdata-sections")
 set(CMAKE_CXX_FLAGS_RELEASE_INIT "-O2 -DNDEBUG -ffunction-sections -fdata-sections")
 set(CMAKE_EXE_LINKER_FLAGS_RELEASE_INIT "-Wl,--gc-sections -s")
 
 # ---------------------------------------------------------------------------
-# Helpful status
+# Status
 # ---------------------------------------------------------------------------
 
 message(STATUS "LighiCall musl toolchain")
@@ -109,6 +151,8 @@ message(STATUS "  triple   : ${MUSL_TRIPLE}")
 message(STATUS "  root     : ${MUSL_ROOT}")
 message(STATUS "  cc       : ${CMAKE_C_COMPILER}")
 message(STATUS "  cxx      : ${CMAKE_CXX_COMPILER}")
+message(STATUS "  ar       : ${CMAKE_AR}")
+message(STATUS "  ranlib   : ${CMAKE_RANLIB}")
 if(CMAKE_SYSROOT)
     message(STATUS "  sysroot  : ${CMAKE_SYSROOT}")
 endif()

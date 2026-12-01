@@ -30,7 +30,7 @@ target_compile_features(lighicall_protocol PUBLIC cxx_std_20)
 # ---------------------------------------------------------------------------
 if(LIGHICALL_BUILD_CLIENT)
     find_package(Opus REQUIRED)
-    find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Network WebSockets)
 
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTORCC ON)
