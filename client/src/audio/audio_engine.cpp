@@ -136,16 +136,16 @@ void AudioEngine::push_plc() {
 
 // -------------------- miniaudio callbacks --------------------
 
-void AudioEngine::capture_callback(void* user_data, void* /*output*/, const void* input, uint32_t frame_count) {
-    auto* self = static_cast<AudioEngine*>(user_data);
-    if (input) {
+void AudioEngine::capture_callback(ma_device* device, void* /*output*/, const void* input, unsigned int frame_count) {
+    auto* self = static_cast<AudioEngine*>(device->pUserData);
+    if (self && input) {
         self->process_capture(static_cast<const int16_t*>(input), frame_count);
     }
 }
 
-void AudioEngine::playback_callback(void* user_data, void* output, const void* /*input*/, uint32_t frame_count) {
-    auto* self = static_cast<AudioEngine*>(user_data);
-    if (output) {
+void AudioEngine::playback_callback(ma_device* device, void* output, const void* /*input*/, unsigned int frame_count) {
+    auto* self = static_cast<AudioEngine*>(device->pUserData);
+    if (self && output) {
         self->process_playback(static_cast<int16_t*>(output), frame_count);
     }
 }

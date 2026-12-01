@@ -11,13 +11,15 @@
 #    https://github.com/richfelker/musl-cross-make
 #    или пакет x86_64-linux-musl-cross
 
-# 2. Сборка
+# 2. Сборка (protocol + tests, без Qt/Opus)
+rm -rf build-musl   # важно: чистая директория после смены toolchain
 cmake -B build-musl \
   -DCMAKE_TOOLCHAIN_FILE=cmake/musl-toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Release \
-  -DLIGHICALL_BUILD_CLIENT=OFF   # Qt под musl обычно нет
+  -DLIGHICALL_BUILD_CLIENT=OFF
 
 cmake --build build-musl -j
+ctest --test-dir build-musl --output-on-failure
 ```
 
 ### Переменные

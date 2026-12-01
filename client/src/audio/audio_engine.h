@@ -54,8 +54,9 @@ public:
     void set_bitrate(int bitrate_bps);
 
 private:
-    static void capture_callback(void* user_data, void* output, const void* input, uint32_t frame_count);
-    static void playback_callback(void* user_data, void* output, const void* input, uint32_t frame_count);
+    // miniaudio: void (*)(ma_device*, void* output, const void* input, ma_uint32 frameCount)
+    static void capture_callback(ma_device* device, void* output, const void* input, unsigned int frame_count);
+    static void playback_callback(ma_device* device, void* output, const void* input, unsigned int frame_count);
 
     void process_capture(const int16_t* input, uint32_t frames);
     void process_playback(int16_t* output, uint32_t frames);
