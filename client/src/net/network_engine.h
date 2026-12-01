@@ -1,7 +1,7 @@
 #pragma once
 
 #include "udp_socket.h"
-#include "../../protocol/voice_protocol.h"
+#include "voice_protocol.h"
 
 #include <atomic>
 #include <thread>
